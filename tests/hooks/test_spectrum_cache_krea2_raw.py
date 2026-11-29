@@ -299,7 +299,7 @@ def test_kroma_turbo_opd_native_single_call(num_steps, forecasts):
     latents = torch.zeros(1, 4, 64)
     cfg = SpectrumCacheConfig.for_kroma_turbo_opd(num_steps)
     assert cfg.forecast_step_indices == forecasts
-    assert (cfg.history_limit, cfg.blend_w) == ((1, 0.0) if num_steps == 10 else (6, 0.5))
+    assert (cfg.history_limit, cfg.blend_w) == (1, 0.0)
 
     def sample(guidance=0.0):
         return pipe(
@@ -345,17 +345,16 @@ def test_kroma_turbo_opd_rejects_unqualified_horizon(bad):
 def test_kroma_turbo_opd_rejects_noncanonical_profile():
     from dataclasses import replace
 
-    cfg = SpectrumCacheConfig.for_kroma_turbo_opd(8)
     model = make_model()
-    cfg10 = SpectrumCacheConfig.for_kroma_turbo_opd(10)
-    for invalid in (
-        replace(cfg, degree=3),
-        replace(cfg, forecast_step_indices=(3, 4, 5)),
-        replace(cfg, history_limit=1, blend_w=0.0),
-        replace(cfg10, history_limit=6, blend_w=0.5),
-        replace(cfg10, history_limit=6),
-        replace(cfg10, blend_w=0.5),
-    ):
-        with pytest.raises(ValueError, match="canonical opt-in"):
-            model.enable_cache(invalid)
-        assert not model.is_cache_enabled
+    for n in range(8, 13):
+        cfg = SpectrumCacheConfig.for_kroma_turbo_opd(n)
+        for invalid in (
+            replace(cfg, degree=3),
+            replace(cfg, forecast_step_indices=(3, 4, 5)),
+            replace(cfg, history_limit=6, blend_w=0.5),
+            replace(cfg, history_limit=6),
+            replace(cfg, blend_w=0.5),
+        ):
+            with pytest.raises(ValueError, match="canonical opt-in"):
+                model.enable_cache(invalid)
+            assert not model.is_cache_enabled
