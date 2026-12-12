@@ -832,6 +832,38 @@ class SpectrumCacheConfig:
         )
 
     @classmethod
+    def for_flux2_klein_base4b_stable_candidate(
+        cls, num_inference_steps: int, *, in_domain: bool, history_ok: bool = True, benefit_ok: bool = True
+    ) -> "SpectrumCacheConfig":
+        """Build an opt-in protection-first Klein Base 4B T2I configuration.
+
+        The caller must confirm the Klein Base 4B model and supported Euler
+        request. An empty explicit mask means full computation; callers
+        should leave the cache disabled in that case to avoid history overhead.
+        This factory does not enable caching or validate image quality.
+        """
+        from .spectrum_klein_placement import plan
+
+        placement = plan(
+            num_inference_steps, in_domain=in_domain, history_ok=history_ok, benefit_ok=benefit_ok
+        )
+        return cls(
+            num_inference_steps=num_inference_steps,
+            warmup_steps=0,
+            window_size=2.0,
+            flex_window=0.0,
+            degree=2,
+            ridge_lambda=0.1,
+            blend_w=0.0,
+            history_limit=1,
+            predictor_backend="dense",
+            coordinate_policy="runtime_horizon_normalized",
+            coordinate_max=50.0,
+            tail_actual_steps=0,
+            forecast_step_indices=placement.forecast,
+        )
+
+    @classmethod
     def for_flux3_variable(
         cls, num_inference_steps: int, *, checkpoint: str, workflow: str
     ) -> "SpectrumCacheConfig":
@@ -3758,12 +3790,16 @@ def apply_spectrum_cache(module: torch.nn.Module, config: SpectrumCacheConfig) -
         if getattr(unwrapped, "norm_out", None) is None or getattr(unwrapped, "proj_out", None) is None:
             raise ValueError("SPECTRUM FLUX.2 requires norm_out and proj_out.")
         state_manager = StateManager(SpectrumFlux2State, init_args=(config,))
-        HookRegistry.check_if_exists_or_initialize(module).register_hook(
-            SpectrumFlux2DenoiserHook(state_manager), _SPECTRUM_DENOISER_HOOK
-        )
-        HookRegistry.check_if_exists_or_initialize(unwrapped.norm_out).register_hook(
-            SpectrumFlux2FeatureHook(state_manager), _SPECTRUM_FLUX2_FEATURE_HOOK
-        )
+        root_registry = HookRegistry.check_if_exists_or_initialize(module)
+        feature_registry = HookRegistry.check_if_exists_or_initialize(unwrapped.norm_out)
+        root_registry.register_hook(SpectrumFlux2DenoiserHook(state_manager), _SPECTRUM_DENOISER_HOOK)
+        try:
+            feature_registry.register_hook(SpectrumFlux2FeatureHook(state_manager), _SPECTRUM_FLUX2_FEATURE_HOOK)
+        except BaseException:
+            # CacheMixin has not committed _cache_config yet, so disable_cache cannot undo this.
+            root_registry.remove_hook(_SPECTRUM_DENOISER_HOOK, recurse=False)
+            root_registry.invalidate_child_registries_cache()
+            raise
         return
 
     # Krea 2 Raw paired-CFG and Kroma Turbo OPD single-call share the body adapter.
