@@ -99,3 +99,30 @@ def test_anima_ordinary_factory_unchanged(n):
     assert config.forecast_step_indices is None
     assert config.warmup_steps == max(8, math.ceil(8 * n / 30))
     assert config.tail_actual_steps == max(5, math.ceil(5 * n / 30))
+
+
+@pytest.mark.parametrize(
+    "n, expected",
+    [
+        (64, (23, 25, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 53, 55, 56, 58, 59)),
+        (79, (28, 30, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 65, 67, 68, 70, 71, 73, 74)),
+    ],
+)
+def test_anima_base_placement_v03(n, expected):
+    import numpy as np
+
+    from diffusers import FlowMatchEulerDiscreteScheduler
+
+    scheduler = FlowMatchEulerDiscreteScheduler(shift=3.0)
+    scheduler.set_timesteps(sigmas=np.linspace(1.0, 1 / n, n))
+    factory = SpectrumCacheConfig.for_anima_base_placement_v03
+    cfg = factory(scheduler.sigmas, in_domain=True)
+    assert forecast_steps(cfg) == cfg.forecast_step_indices == expected
+    assert (cfg.history_limit, cfg.degree, cfg.ridge_lambda, cfg.blend_w) == (1, 2, 0.1, 0.0)
+    assert (cfg.predictor_backend, cfg.coordinate_policy) == ("dense", "runtime_horizon_normalized")
+    for flag in ("in_domain", "history_ok", "benefit_ok"):
+        options = {"in_domain": True, flag: False}
+        assert factory(scheduler.sigmas, **options).forecast_step_indices == ()
+    assert factory(scheduler.sigmas[1:], in_domain=True).forecast_step_indices == ()
+    with pytest.raises(ValueError):
+        factory(scheduler.sigmas.flip(0), in_domain=True)

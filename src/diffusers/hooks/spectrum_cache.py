@@ -887,13 +887,19 @@ class SpectrumCacheConfig:
         The caller verifies model and request eligibility. Outside the supported
         step counts or without eligibility, an empty mask means leave caching off.
         """
-        from .spectrum_placement import KLEIN_BASE_4B, forecast_indices
+        from .spectrum_placement import KLEIN_BASE_4B
+
+        return cls._for_flow_placement_v03(sigmas, KLEIN_BASE_4B, in_domain and history_ok and benefit_ok)
+
+    @classmethod
+    def _for_flow_placement_v03(cls, sigmas, profile, eligible):
+        from .spectrum_placement import forecast_indices
 
         n = len(sigmas) - 1
         if n < 1:
             raise ValueError("Expected at least one update and a terminal zero")
-        eligible = in_domain and history_ok and benefit_ok and n in KLEIN_BASE_4B.steps
-        return cls._for_dense_h1(n, forecast_indices(sigmas, KLEIN_BASE_4B) if eligible else ())
+        eligible = eligible and n in profile.steps
+        return cls._for_dense_h1(n, forecast_indices(sigmas, profile) if eligible else ())
 
     @classmethod
     def _for_dense_h1(cls, num_inference_steps, indices):
@@ -1053,6 +1059,20 @@ class SpectrumCacheConfig:
             predictor_backend=predictor_backend,
             allow_pony_v7_variable_n=True,
         )
+
+    @classmethod
+    def for_anima_base_placement_v03(
+        cls, sigmas, *, in_domain: bool, history_ok: bool = True, benefit_ok: bool = True
+    ) -> "SpectrumCacheConfig":
+        """Experimental Anima Base T2I profile for 64 or 79 steps.
+
+        Pass the full shifted FlowMatch Euler grid including zero. The caller
+        confirms Base (not Turbo), standard shift 3, 512 square, CFG 4 and the
+        same grid for the request. Leave caching disabled for an empty mask.
+        """
+        from .spectrum_placement import ANIMA_BASE
+
+        return cls._for_flow_placement_v03(sigmas, ANIMA_BASE, in_domain and history_ok and benefit_ok)
 
     @classmethod
     def for_anima_variable(cls, num_inference_steps: int = 30) -> "SpectrumCacheConfig":

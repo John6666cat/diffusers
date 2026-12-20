@@ -15,6 +15,7 @@ class PlacementProfile:
     full_compute: tuple[int, ...] = ()
 
 
+ANIMA_BASE = PlacementProfile("sigma", 0.85, 0, (64, 79))
 KLEIN_BASE_4B = PlacementProfile("sigma", 0.925, 0, (50, 80))
 SD15 = PlacementProfile("sigma_ratio", 0.75, 6, (20, 24, 36))
 SDXL = PlacementProfile("sigma_ratio", 0.75, 6, (20, 24, 28, 36), restore=1, full_compute=(20,))
