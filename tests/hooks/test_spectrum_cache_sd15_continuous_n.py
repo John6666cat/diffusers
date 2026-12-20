@@ -359,3 +359,36 @@ def test_early_protect_exact_gate(n, expected, previous):
             pipe, pipe.scheduler.timesteps, n, requested_steps=n, plain_request=True
         )
         assert pipe.unet.disabled == pipe.unet.reset == 1
+
+
+@pytest.mark.parametrize(
+    "n, expected",
+    [
+        (20, (6, 8, 10, 12, 14, 15)),
+        (24, (7, 9, 11, 13, 15, 16, 18, 19)),
+        (36, (11, 13, 15, 17, 19, 21, 22, 24, 25, 27, 28, 30, 31)),
+    ],
+)
+@torch.no_grad()
+def test_placement_v03_accepts_only_exact_euler_profile(n, expected):
+    from diffusers import EulerDiscreteScheduler as RealEuler
+
+    pipe = make_pipe(n, None)
+    pipe.scheduler = RealEuler.from_config(_EULER_CONFIG)
+    pipe.scheduler.set_timesteps(n)
+    cfg = SpectrumCacheConfig.for_sd15_placement_v03(pipe.scheduler.sigmas)
+    pipe.unet._cache_config = cfg
+
+    def check():
+        return _spectrum_sd15_euler_reasons(
+            pipe, pipe.scheduler.timesteps, n, requested_steps=n, plain_request=True
+        )
+
+    assert cfg.forecast_step_indices == expected
+    assert tuple(i for i, actual in enumerate(decisions(cfg)) if not actual) == expected
+    assert check() == ()
+    pipe.unet._cache_config = replace(cfg, forecast_step_indices=(6,))
+    assert "unexpected_spectrum_profile" in check()
+    pipe.unet._cache_config = cfg
+    pipe.scheduler.sigmas[0] += 0.1
+    assert "post_grid_mismatch" in check()

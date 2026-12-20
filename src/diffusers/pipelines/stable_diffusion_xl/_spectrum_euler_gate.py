@@ -107,14 +107,6 @@ def _spectrum_sdxl_euler_reasons(pipe, timesteps, effective_steps, *, requested_
     if torch.is_grad_enabled():
         reasons.append("autograd_enabled")
     try:
-        if continuous_n and candidate_n:
-            expected_config = SpectrumCacheConfig.for_sdxl_continuous_n(requested_steps)
-        elif not continuous_n and legacy_n:
-            expected_config = SpectrumCacheConfig.for_sdxl_variable(requested_steps, strict_post_grid=True)
-        else:
-            expected_config = None
-        if expected_config is not None and config != expected_config:
-            reasons.append("unexpected_spectrum_profile")
         for key, expected in _EULER_CONFIG.items():
             if pipe.scheduler.config[key] != expected:
                 reasons.append("euler_config_mismatch:" + key)
@@ -126,6 +118,21 @@ def _spectrum_sdxl_euler_reasons(pipe, timesteps, effective_steps, *, requested_
             reasons.append("post_grid_mismatch")
         if len(pipe.scheduler.sigmas) != requested_steps + 1:
             reasons.append("sigma_length_mismatch")
+        if config.euler_placement_v03:
+            from ...hooks.spectrum_placement import SDXL
+
+            expected_config = (
+                SpectrumCacheConfig.for_sdxl_placement_v03(reference.sigmas)
+                if continuous_n and not reasons and requested_steps in SDXL.steps else None
+            )
+        elif continuous_n and candidate_n:
+            expected_config = SpectrumCacheConfig.for_sdxl_continuous_n(requested_steps)
+        elif not continuous_n and legacy_n:
+            expected_config = SpectrumCacheConfig.for_sdxl_variable(requested_steps, strict_post_grid=True)
+        else:
+            expected_config = None
+        if (expected_config is not None or config.euler_placement_v03) and config != expected_config:
+            reasons.append("unexpected_spectrum_profile")
     except Exception as exc:
         reasons.append("grid_validation_failed:" + type(exc).__name__)
     return tuple(reasons)

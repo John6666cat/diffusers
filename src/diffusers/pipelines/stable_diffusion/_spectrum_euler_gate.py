@@ -99,12 +99,6 @@ def _spectrum_sd15_euler_reasons(pipe, timesteps, effective_steps, *, requested_
     if torch.is_grad_enabled():
         reasons.append("autograd_enabled")
     try:
-        expected_config = (
-            SpectrumCacheConfig.for_sd15_continuous_n(requested_steps)
-            if type(requested_steps) is int and requested_steps >= 1 else None
-        )
-        if expected_config is not None and config != expected_config:
-            reasons.append("unexpected_spectrum_profile")
         for key, expected in _EULER_CONFIG.items():
             if scheduler.config[key] != expected:
                 reasons.append("euler_config_mismatch:" + key)
@@ -118,6 +112,20 @@ def _spectrum_sd15_euler_reasons(pipe, timesteps, effective_steps, *, requested_
             reasons.append("post_grid_mismatch")
         if len(scheduler.sigmas) != requested_steps + 1:
             reasons.append("sigma_length_mismatch")
+        if config.euler_placement_v03:
+            from ...hooks.spectrum_placement import SD15
+
+            expected_config = (
+                SpectrumCacheConfig.for_sd15_placement_v03(reference.sigmas)
+                if not reasons and requested_steps in SD15.steps else None
+            )
+        else:
+            expected_config = (
+                SpectrumCacheConfig.for_sd15_continuous_n(requested_steps)
+                if type(requested_steps) is int and requested_steps >= 1 else None
+            )
+        if (expected_config is not None or config.euler_placement_v03) and config != expected_config:
+            reasons.append("unexpected_spectrum_profile")
     except Exception as exc:
         reasons.append("grid_validation_failed:" + type(exc).__name__)
     return tuple(reasons)

@@ -211,6 +211,9 @@ class SpectrumCacheConfig:
             Explicit research opt-in to SD1.5 Euler integer-N masks, enforced by
             the paired SD1.5 pipeline post-grid gate. It does not broaden the
             previously qualified discrete ``for_sd15_variable`` route.
+        euler_placement_v03 (`bool`, defaults to `False`):
+            Selects the exact grid-derived profile in the SD1.5 or SDXL Euler gate.
+            Use the placement factories instead of setting this flag manually.
 
     Note:
         The default 50-step profile computes transformer blocks at steps
@@ -252,6 +255,7 @@ class SpectrumCacheConfig:
     allow_sd35_medium_continuous_n: bool = False
     allow_krea2_raw_variable_n: bool = False
     sd15_euler_continuous_n_candidate: bool = False
+    euler_placement_v03: bool = False
 
     @classmethod
 
@@ -325,6 +329,34 @@ class SpectrumCacheConfig:
             max_consecutive_forecast_steps=3,
             sdxl_euler_post_grid_strict=strict_post_grid,
         )
+
+    @classmethod
+    def for_sd15_placement_v03(cls, sigmas) -> "SpectrumCacheConfig":
+        """Opt in to SD15 Euler placement v0.3 for N in (20, 24, 36).
+
+        Pass scheduler.sigmas after set_timesteps, including the final zero.
+        Use only with the paired pipeline and its ordinary Euler grid.
+        """
+        from .spectrum_placement import SD15, forecast_indices
+
+        indices = forecast_indices(sigmas, SD15)
+        config = cls.for_sd15_continuous_n(len(sigmas) - 1)
+        return replace(config, euler_placement_v03=True, max_consecutive_forecast_steps=None,
+                       forecast_step_indices=indices)
+
+    @classmethod
+    def for_sdxl_placement_v03(cls, sigmas) -> "SpectrumCacheConfig":
+        """Opt in to SDXL Euler placement v0.3 for N in (20, 24, 28, 36).
+
+        Pass scheduler.sigmas after set_timesteps, including the final zero.
+        Use only with the paired pipeline and its ordinary Euler grid.
+        """
+        from .spectrum_placement import SDXL, forecast_indices
+
+        indices = forecast_indices(sigmas, SDXL)
+        config = cls.for_sdxl_continuous_n(len(sigmas) - 1)
+        return replace(config, euler_placement_v03=True, max_consecutive_forecast_steps=None,
+                       forecast_step_indices=indices)
 
     @classmethod
     def for_sdxl_continuous_n(cls, num_inference_steps: int = 24) -> "SpectrumCacheConfig":
