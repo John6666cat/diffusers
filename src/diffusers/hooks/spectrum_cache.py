@@ -211,9 +211,6 @@ class SpectrumCacheConfig:
             Explicit research opt-in to SD1.5 Euler integer-N masks, enforced by
             the paired SD1.5 pipeline post-grid gate. It does not broaden the
             previously qualified discrete ``for_sd15_variable`` route.
-        euler_placement_v03 (`bool`, defaults to `False`):
-            Selects the exact grid-derived profile in the SD1.5 or SDXL Euler gate.
-            Use the placement factories instead of setting this flag manually.
 
     Note:
         The default 50-step profile computes transformer blocks at steps
@@ -255,7 +252,9 @@ class SpectrumCacheConfig:
     allow_sd35_medium_continuous_n: bool = False
     allow_krea2_raw_variable_n: bool = False
     sd15_euler_continuous_n_candidate: bool = False
-    euler_placement_v03: bool = False
+
+    # Only the SD Euler v0.3 subtype serializes the opt-in marker.
+    euler_placement_v03 = False
 
     @classmethod
 
@@ -340,9 +339,8 @@ class SpectrumCacheConfig:
         from .spectrum_placement import SD15, forecast_indices
 
         indices = forecast_indices(sigmas, SD15)
-        config = cls.for_sd15_continuous_n(len(sigmas) - 1)
-        return replace(config, euler_placement_v03=True, max_consecutive_forecast_steps=None,
-                       forecast_step_indices=indices)
+        config = _EulerPlacementV03Config.for_sd15_continuous_n(len(sigmas) - 1)
+        return replace(config, max_consecutive_forecast_steps=None, forecast_step_indices=indices)
 
     @classmethod
     def for_sdxl_placement_v03(cls, sigmas) -> "SpectrumCacheConfig":
@@ -354,9 +352,8 @@ class SpectrumCacheConfig:
         from .spectrum_placement import SDXL, forecast_indices
 
         indices = forecast_indices(sigmas, SDXL)
-        config = cls.for_sdxl_continuous_n(len(sigmas) - 1)
-        return replace(config, euler_placement_v03=True, max_consecutive_forecast_steps=None,
-                       forecast_step_indices=indices)
+        config = _EulerPlacementV03Config.for_sdxl_continuous_n(len(sigmas) - 1)
+        return replace(config, max_consecutive_forecast_steps=None, forecast_step_indices=indices)
 
     @classmethod
     def for_sdxl_continuous_n(cls, num_inference_steps: int = 24) -> "SpectrumCacheConfig":
@@ -879,6 +876,27 @@ class SpectrumCacheConfig:
         placement = plan(
             num_inference_steps, in_domain=in_domain, history_ok=history_ok, benefit_ok=benefit_ok
         )
+        return cls._for_dense_h1(num_inference_steps, placement.forecast)
+
+    @classmethod
+    def for_flux2_klein_base4b_placement_v03(
+        cls, sigmas, *, in_domain: bool, history_ok: bool = True, benefit_ok: bool = True
+    ) -> "SpectrumCacheConfig":
+        """Research opt-in for Klein Base 4B. Pass the shifted Euler grid including zero.
+
+        The caller verifies model and request eligibility. Outside the supported
+        step counts or without eligibility, an empty mask means leave caching off.
+        """
+        from .spectrum_placement import KLEIN_BASE_4B, forecast_indices
+
+        n = len(sigmas) - 1
+        if n < 1:
+            raise ValueError("Expected at least one update and a terminal zero")
+        eligible = in_domain and history_ok and benefit_ok and n in KLEIN_BASE_4B.steps
+        return cls._for_dense_h1(n, forecast_indices(sigmas, KLEIN_BASE_4B) if eligible else ())
+
+    @classmethod
+    def _for_dense_h1(cls, num_inference_steps, indices):
         return cls(
             num_inference_steps=num_inference_steps,
             warmup_steps=0,
@@ -892,7 +910,7 @@ class SpectrumCacheConfig:
             coordinate_policy="runtime_horizon_normalized",
             coordinate_max=50.0,
             tail_actual_steps=0,
-            forecast_step_indices=placement.forecast,
+            forecast_step_indices=indices,
         )
 
     @classmethod
@@ -1728,6 +1746,13 @@ class SpectrumCacheConfig:
             self.forecast_step_indices = indices
         if self.cosmos_runtime_state_callback is not None and not callable(self.cosmos_runtime_state_callback):
             raise ValueError("cosmos_runtime_state_callback must be callable when provided")
+
+
+@dataclass
+class _EulerPlacementV03Config(SpectrumCacheConfig):
+    """Preserve the SD opt-in across dataclass replacement without changing legacy profiles."""
+
+    euler_placement_v03: bool = True
 
 
 class SpectrumSchedule:

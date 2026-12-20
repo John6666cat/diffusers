@@ -276,3 +276,32 @@ def test_spectrum_flux2_rejects_guidance_distilled_model_at_enable():
         assert "non-distilled Klein Base route" in str(error)
     else:
         raise AssertionError("Expected guidance-distilled Flux2 model to be rejected.")
+
+
+def test_klein_base4b_grid_placement_v03():
+    from dataclasses import replace
+
+    import numpy as np
+
+    from diffusers import FlowMatchEulerDiscreteScheduler
+    from diffusers.pipelines.flux2.pipeline_flux2_klein import compute_empirical_mu
+
+    expected = {
+        50: (16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 39, 41, 42, 44, 45),
+        80: (22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 75),
+    }
+    factory = SpectrumCacheConfig.for_flux2_klein_base4b_placement_v03
+    scheduler = FlowMatchEulerDiscreteScheduler(use_dynamic_shifting=True)
+    for n, indices in expected.items():
+        scheduler.set_timesteps(n, sigmas=np.linspace(1.0, 1 / n, n), mu=compute_empirical_mu(1024, n))
+        cfg = factory(scheduler.sigmas, in_domain=True)
+        assert cfg.forecast_step_indices == indices
+        schedule = SpectrumSchedule(cfg)
+        assert tuple(i for i in range(n) if not schedule.decide(i)) == indices
+        old = SpectrumCacheConfig.for_flux2_klein_base4b_stable_candidate(n, in_domain=True)
+        assert replace(old, forecast_step_indices=indices) == cfg
+        for flag in ("in_domain", "history_ok", "benefit_ok"):
+            options = {"in_domain": True, flag: False}
+            assert factory(scheduler.sigmas, **options).forecast_step_indices == ()
+    scheduler.set_timesteps(49, mu=compute_empirical_mu(1024, 49))
+    assert factory(scheduler.sigmas, in_domain=True).forecast_step_indices == ()
